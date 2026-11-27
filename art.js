@@ -54,7 +54,7 @@
       '" stroke-width="' + (sw || 2.2) + '" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + (P[name] || P.note) + '</svg>';
   }
 
-  const STOPA_IKONY = ['kamera', 'otisk', 'klic', 'dokument', 'vypoved', 'predmet', 'foto', 'telefon', 'auto', 'penize', 'stopa', 'poznamka'];
+  const STOPA_IKONY = ['otisk', 'klic', 'dokument', 'vypoved', 'predmet', 'foto', 'telefon', 'auto', 'penize', 'stopa', 'poznamka'];
   const STOPA_MAP = { kamera: 'camera', otisk: 'finger', klic: 'key', dokument: 'doc', vypoved: 'chat', predmet: 'box', foto: 'photo', telefon: 'phone', auto: 'car', penize: 'money', stopa: 'shoe', poznamka: 'note' };
   function stopaIcon(ikona, size, color) { return icon(STOPA_MAP[ikona] || 'note', size, color); }
 

@@ -194,6 +194,7 @@
     const pod = podaniList(sp.id).filter(p => p.stav === 'podano');
     if (pod.length) L.push('Podání, která hráčka podala: ' + pod.map(p => p.typ + ': ' + String(p.text || '').slice(0, 500)).join(' | '));
     if ((sp.dokumenty || []).length) L.push('Listiny ve spisu, které hráčka zná: ' + sp.dokumenty.map(d => d.nazev).join('; '));
+    if (sp.spisPolicie) L.push(sp.spisPolicieDoruceno ? 'Kopii policejního spisu už hráčka dostala.' : 'Policejní spis (' + sp.spisPolicie.dokumenty.map(d => d.nazev).join('; ') + ') hráčka zatím nemá; kopii dostane, až o ni písemně požádá policii. Obsah těchto listin: ' + sp.spisPolicie.dokumenty.map(d => d.nazev + ': ' + d.text).join(' || '));
     const po = postaAll().filter(p => p.spisId === sp.id && (p.smer === 'odchozi' || p.doruceno <= now())).slice(0, 8);
     if (po.length) L.push('Poslední pošta: ' + po.map(p => (p.smer === 'odchozi' ? 'hráčka → ' + p.komuNazev : p.od + ' → hráčka') + ': ' + p.predmet).join(' | '));
     if (sp.stav !== 'uzavreny') L.push('Klient je stále ve vazbě: ' + (sp.klientVeVazbe ? 'ano' : 'ne, je na svobodě') + '.');
@@ -519,7 +520,12 @@
       dokumenty: (d.dokumenty || []).filter(x => x && x.nazev).map(x => ({ id: newId('d'), nazev: x.nazev, text: x.text || '', pridano: now() })),
       stopy: [], spojeni: [], tajemstvi: d.tajemstvi || {}, mistoCinu: d.mistoCinu || null,
       plan: (d.plan || []).filter(p => p && (UKON[p.typ] || p.typ === 'podani')).map(p => ({ typ: p.typ, nazev: p.nazev || '', cil: p.cil || '', osoby: p.osoby || [] })),
-      pokynVse: '', pokynyTyp: {}, rezie: [], denik: [{ cas: now(), text: 'Spis přidělen.' }], vytvoreno: now(), namet: namet || ''
+      pokynVse: '', pokynyTyp: {}, rezie: [], denik: [{ cas: now(), text: 'Spis přidělen.' }], vytvoreno: now(), namet: namet || '',
+      spisPolicie: d.spisPolicie && (d.spisPolicie.dokumenty || []).length ? {
+        dokumenty: d.spisPolicie.dokumenty.filter(x => x && x.nazev).map(x => ({ nazev: x.nazev, text: x.text || '' })),
+        stopy: (d.spisPolicie.stopy || []).filter(x => x && x.text)
+      } : null,
+      spisPolicieDoruceno: false
     };
     if (!osoba(sp, 'klient')) sp.osoby.unshift(normOsoba({ id: 'klient', jmeno: 'Klient', role: 'klient' }));
     (d.stopy || []).forEach(s => { if (s && s.text) pinStopa(sp, { id: newId('s'), text: s.text, ikona: s.ikona, zdroj: s.zdroj }); });
@@ -586,7 +592,7 @@
   /* ---------- Pošta ---------- */
   const PRAVIDLA_POSTA = {
     vezeni: 'Odpovídáš jako oddělení výkonu vazby Vazební věznice Brno. Návštěvy obhájců jsou možné každý den od 8:00 do 18:00. Návštěvu potvrdíš, jen když zpráva obsahuje: kdo přijde (jméno advokátky a kancelář), za kým (jméno obviněného) a navržený den a čas. Pokud něco chybí nebo je čas mimo dobu návštěv nebo už uplynul, zdvořile požádej o doplnění a akci nevytvářej. Pokud vše sedí, návštěvu potvrď, připomeň, ať si vezme plnou moc, a nastav "akce":{"typ":"navsteva","kdy":"RRRR-MM-DDTHH:MM"} v místním čase. Piš úředně a stručně, podepiš se „Vazební věznice Brno, oddělení výkonu vazby“.',
-    policie: 'Odpovídáš jako vyšetřovatel případu (osoba s rolí policista). Odpovídáš věcně a zdvořile. Když obhájkyně požádá o účast u výslechu konkrétního svědka nebo o ohledání místa činu a navrhne čas, vyhov a nastav "akce":{"typ":"vyslech_svedka","svedek":"<id svědka>","kdy":"RRRR-MM-DDTHH:MM"} nebo {"typ":"misto_cinu","kdy":"…"}. Když čas nenavrhne, navrhni ho sám (nejdříve za hodinu, mezi 8:00 a 18:00). Nic z tajemství nevyzrazuj.',
+    policie: 'Odpovídáš jako vyšetřovatel případu (osoba s rolí policista). Odpovídáš věcně a zdvořile. Když obhájkyně požádá o účast u výslechu konkrétního svědka nebo o ohledání místa činu a navrhne čas, vyhov a nastav "akce":{"typ":"vyslech_svedka","svedek":"<id svědka>","kdy":"RRRR-MM-DDTHH:MM"} nebo {"typ":"misto_cinu","kdy":"…"}. Když čas nenavrhne, navrhni ho sám (nejdříve za hodinu, mezi 8:00 a 18:00). Když obhájkyně požádá o nahlédnutí do spisu nebo o kopii spisu a ještě ji nedostala, zkontroluj, že uvedla, o kterého obviněného jde a že je jeho obhájkyně (plná moc). Pokud ano, napiš, že kopii spisu posíláš v příloze, vyjmenuj přiložené listiny a nastav "akce":{"typ":"kopie_spisu"}; obsah listin do dopisu nepřepisuj. Pokud něco chybí, zdvořile požádej o doplnění a akci nevytvářej. Pokud kopii už dostala, odpověz, že nové listiny zatím nejsou. Nic z tajemství nevyzrazuj.',
     soud: 'Odpovídáš jako kancelář Městského soudu v Brně. Odpovídáš stručně a úředně. O vazbě ani o vině v dopise nerozhoduješ; když hráčka žádá o propuštění, odpověz, že musí podat řádnou stížnost nebo žádost o propuštění z vazby (na psacím stole).',
     zastupce: 'Odpovídáš jako státní zástupce (osoba s rolí statni_zastupce). Jsi sebevědomý, stručný a nic nevyzrazuješ.',
     klient: 'Odpovídáš dopisem z vazby jako klient, podle jeho povahy a tajných údajů. Krátce a osobně.',
@@ -602,6 +608,7 @@
       '\nOdpověz pouze JSON: {"odpoved":{"od":"…","predmet":"…","text":"…"},"akce":null,"hodnoceni":{"povedlo":["…"],"zlepsit":["…"]}}';
   }
   function checkAkce(sp, a) {
+    if (a && a.typ === 'kopie_spisu') return (sp.spisPolicie && !sp.spisPolicieDoruceno) ? { typ: 'kopie_spisu' } : null;
     if (!a || !UKON[a.typ]) return null;
     let kdy = a.kdy ? fromLocalInput(a.kdy) : null;
     if (!kdy || kdy < now() + 3 * 60000) kdy = now() + 10 * 60000;
@@ -627,8 +634,8 @@
       const res = await S.sample.json(promptOdpoved(sp, out), { modelTier: 'default', cache: false });
       const o2 = get(out.id); o2.hodnoceni = res.hodnoceni || null; await put(o2);
       if (res.odpoved && res.odpoved.text) {
-        const delay = komu === 'klient' ? 6 : (komu === 'rodina' ? 3 : 2);
         const akce = checkAkce(sp, res.akce);
+        const delay = akce && akce.typ === 'kopie_spisu' ? 15 : (komu === 'klient' ? 6 : (komu === 'rodina' ? 3 : 2));
         await put(makePosta(sp, { od: res.odpoved.od || instNazev(komu), predmet: res.odpoved.predmet || ('Re: ' + predmet), text: res.odpoved.text, zaMinut: delay, akce: akce }));
         setTimeout(tickPosta, delay * 60000 + 1500);
       }
@@ -648,7 +655,17 @@
         const m = get(p.id); const sp = get(p.spisId);
         m.akceHotovo = true;
         if (sp) {
-          if (m.akce.typ === 'propusteni') {
+          if (m.akce.typ === 'kopie_spisu') {
+            if (sp.spisPolicie && !sp.spisPolicieDoruceno) {
+              const nove = sp.spisPolicie.dokumenty.map(x => ({ id: newId('d'), nazev: x.nazev, text: x.text, pridano: now() }));
+              sp.dokumenty = (sp.dokumenty || []).concat(nove);
+              (sp.spisPolicie.stopy || []).forEach(x => pinStopa(sp, { id: newId('s'), text: x.text, ikona: x.ikona, zdroj: x.zdroj }));
+              sp.spisPolicieDoruceno = true;
+              sp.denik = (sp.denik || []).concat([{ cas: now(), text: 'Doručena kopie policejního spisu.' }]);
+              m.prilohy = nove.map(x => ({ id: x.id, nazev: x.nazev }));
+              await put(sp);
+            }
+          } else if (m.akce.typ === 'propusteni') {
             sp.klientVeVazbe = false; sp.denik = (sp.denik || []).concat([{ cas: now(), text: 'Soud propustil klienta z vazby.' }]);
             await put(sp);
           } else if (UKON[m.akce.typ]) {
@@ -1219,7 +1236,7 @@
         '<span style="width:10px;height:10px;border-radius:50%;margin-top:6px;flex:0 0 auto;background:' + (unread ? '#B8361F' : 'transparent') + '"></span>' +
         '<span style="flex:1;min-width:0"><span style="display:block;font-size:13px;color:#5B6478">' + esc(tab === 'in' ? p.od : 'Komu: ' + p.komuNazev) + ' · ' + esc(fmtDate(p.doruceno || p.cas)) + '</span>' +
         '<span style="display:block;font-weight:' + (unread ? 800 : 700) + '">' + esc(p.predmet) + '</span></span>' +
-        (p.prilohaDokId ? icon('clip', 16) : '') + '</button>';
+        ((p.prilohaDokId || (p.prilohy || []).length) ? icon('clip', 16) : '') + '</button>';
     }).join('') + '</div></section>';
     s += '<section class="grow">';
     if (S.compose) s += composerHtml();
@@ -1230,6 +1247,7 @@
         s += '<article class="paper"><div class="stamp">DORUČENO</div><div class="small" style="font-family:Nunito,sans-serif;color:#5B6478">Od: <strong>' + esc(p.od) + '</strong> · ' + esc(fmtDate(p.doruceno)) + '</div>' +
           '<h2 style="margin:6px 0 14px;font-size:22px;max-width:80%">' + esc(p.predmet) + '</h2><div>' + nl2br(p.text) + '</div>' +
           (p.prilohaDokId ? '<div style="margin-top:16px;font-family:Nunito,sans-serif"><button class="btn sm" data-act="openPriloha" data-arg="' + p.id + '">' + icon('clip', 16) + ' Příloha: ' + esc(p.prilohaNazev) + '</button></div>' : '') +
+          ((p.prilohy || []).length ? '<div style="margin-top:16px;font-family:Nunito,sans-serif;display:flex;flex-wrap:wrap;gap:8px">' + p.prilohy.map(x => '<button class="btn sm" data-act="openPriloha" data-arg="' + p.id + '|' + x.id + '">' + icon('clip', 16) + ' ' + esc(x.nazev) + '</button>').join('') + '</div>' : '') +
           '<div style="margin-top:16px;font-family:Nunito,sans-serif"><button class="btn primary" data-act="reply" data-arg="' + p.id + '">' + icon('send', 16) + ' Odpovědět</button></div></article>';
       } else {
         const h = p.hodnoceni;
@@ -1714,9 +1732,10 @@
         break;
       }
       case 'openPriloha': {
-        const p = S.docs.get(arg); if (!p) return;
+        const [pid, did] = String(arg).split('|');
+        const p = S.docs.get(pid); if (!p) return;
         S.spisId = p.spisId; S.tab = 'dokumenty'; go('spis');
-        setTimeout(() => { const el = document.getElementById('dok-' + p.prilohaDokId); if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' }); }, 80);
+        setTimeout(() => { const el = document.getElementById('dok-' + (did || p.prilohaDokId)); if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' }); }, 80);
         break;
       }
       case 'reply': {
