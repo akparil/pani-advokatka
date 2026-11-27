@@ -322,7 +322,7 @@
     try { if (window.speechSynthesis) window.speechSynthesis.cancel(); } catch (e) { /* nic */ }
   }
   function micToggle(target) {
-    if (!S.dict) { toast('Mikrofon funguje jen v prohlížeči Chrome na claude.ai.'); return; }
+    if (!S.dict) { toast('Mikrofon funguje jen v prohlížeči Google Chrome.'); return; }
     if (S.listening) {
       const t = S.dictTarget;
       S.dict.stop().then(() => { if (t === 'chat') setTimeout(sendChat, 120); }).catch(() => {});
@@ -844,7 +844,9 @@
       '<div class="field" style="margin-top:16px;max-width:420px"><label for="podpis">Jak se jmenuješ? Tvé jméno bude pod podáními.</label>' +
       '<input id="podpis" class="inp" data-draft="podpis" autocomplete="off" placeholder="Jméno a příjmení"></div>' +
       '<button class="btn primary" style="margin-top:14px" data-act="onboard">' + icon('door', 20) + ' Nastoupit do kanceláře</button>' +
-      '</div></main>';
+      '</div>' +
+      (S.ucty ? '<p class="small muted" style="text-align:center;margin-top:14px">Nejsi paní advokátka? <button class="linkbtn" data-act="logout">Odhlásit se</button></p>' : '') +
+      '</main>';
   }
 
   function kancelarView() {
