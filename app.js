@@ -569,11 +569,20 @@
     await put(sp);
     for (const m of (b.posta || [])) { if (m && (m.text || m.predmet)) { await put(makePosta(sp, m)); log.push('Pošta: ' + (m.predmet || '') + (m.zaMinut ? ' (za ' + m.zaMinut + ' min)' : '')); } }
     for (const p of (b.podani || [])) { if (p && p.typ) { await put(makePodani(sp, p.typ, p.lhutaDni ? endOfDay(now() + p.lhutaDni * 86400000) : null)); log.push('Podání na stůl: ' + p.typ); } }
+    for (const id of (b.zrusitUkony || [])) {
+      const u = S.docs.get(id);
+      if (u && u.druh === 'ukon' && u.spisId === sp.id && u.stav !== 'hotovo') { remove(u.id); log.push('Zrušeno: ' + u.nazev); }
+    }
     for (const u of (b.ukony || [])) {
       if (!u || !UKON[u.typ]) continue;
       const kdy = u.kdy === 'hned' || !u.kdy ? now() : (fromLocalInput(u.kdy) || now());
       await put(makeUkon(sp, u.typ, kdy, { svedek: u.svedek, pokyn: u.pokyn || '', domluveno: true }));
-      log.push('Naplánováno: ' + UKON[u.typ].nazev);
+      log.push('Naplánováno: ' + UKON[u.typ].nazev + ' na ' + fmtDate(kdy, true));
+    }
+    if ((b.znameOsoby || []).length) {
+      sp.znameOsoby = Array.from(new Set((sp.znameOsoby || []).concat(b.znameOsoby.filter(id => osoba(sp, id)))));
+      sp.skryteOsoby = (sp.skryteOsoby || []).filter(id => !b.znameOsoby.includes(id));
+      log.push('Paní advokátka nově zná: ' + b.znameOsoby.map(id => (osoba(sp, id) || {}).jmeno || id).join(', '));
     }
     if (b.vzkaz) { await addVzkaz(String(b.vzkaz), sp.id); log.push('Vzkaz od šéfa'); }
     return { sp: sp, log: log };
@@ -736,7 +745,9 @@
     if (b.pokynVse) li.push('<li><strong>Trvalý pokyn:</strong> ' + esc(b.pokynVse) + '</li>');
     Object.keys(b.pokynyTyp || {}).forEach(k => { if (b.pokynyTyp[k]) li.push('<li><strong>Pokyn (' + esc(k) + '):</strong> ' + esc(b.pokynyTyp[k]) + '</li>'); });
     (b.podani || []).forEach(p => li.push('<li><strong>Podání:</strong> ' + esc(p.typ) + '</li>'));
-    (b.ukony || []).forEach(u => li.push('<li><strong>Úkon:</strong> ' + esc((UKON[u.typ] || {}).nazev || u.typ) + '</li>'));
+    (b.zrusitUkony || []).forEach(id => { const u = S.docs.get(id); li.push('<li><strong>Zrušit úkon:</strong> ' + esc(u ? u.nazev + ' ' + fmtDate(u.kdy, true) : id) + '</li>'); });
+    (b.ukony || []).forEach(u => li.push('<li><strong>Úkon:</strong> ' + esc((UKON[u.typ] || {}).nazev || u.typ) + (u.kdy && u.kdy !== 'hned' ? ' – ' + esc(fmtDate(fromLocalInput(u.kdy) || now(), true)) : '') + (u.pokyn ? '<div class="small muted">' + esc(u.pokyn) + '</div>' : '') + '</li>'));
+    if ((b.znameOsoby || []).length) li.push('<li><strong>Nově zná:</strong> ' + esc(b.znameOsoby.join(', ')) + '</li>');
     if (b.vzkaz) li.push('<li><strong>Vzkaz od šéfa:</strong> ' + esc(b.vzkaz) + '</li>');
     return '<ul style="margin:0;padding-left:20px;display:flex;flex-direction:column;gap:6px">' + (li.join('') || '<li>Žádné změny.</li>') + '</ul>';
   }
@@ -915,7 +926,7 @@
       s += '<section class="card dark"><div class="cardhead"><div class="ic" style="background:#2E3B5C">' + icon('search', 28, '#E0A526') + '</div><div><div class="kicker" style="font-size:13px;color:#E0A526">Detektivní zápisník</div><h2>' + esc(sp.nazev) + '</h2></div></div>' +
         '<div style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px"><span class="chip dark">' + (sp.stopy || []).length + ' ' + plural((sp.stopy || []).length, 'stopa', 'stopy', 'stop') + '</span>' +
         (roz ? '<span class="chip red">' + roz + ' ' + plural(roz, 'rozpor', 'rozpory', 'rozporů') + '</span>' : '') +
-        '<span class="chip dark">' + (sp.osoby || []).length + ' osob</span></div>' +
+        '<span class="chip dark">' + osobyZname(sp).length + ' ' + plural(osobyZname(sp).length, 'osoba', 'osoby', 'osob') + '</span></div>' +
         '<button class="btn gold" data-act="openSpis" data-arg="' + sp.id + '" data-tab="nastenka">Otevřít nástěnku stop</button></section>';
     } else {
       s += '<section class="card dark"><div class="cardhead"><div class="ic" style="background:#2E3B5C">' + icon('search', 28, '#E0A526') + '</div><h2>Detektivní zápisník</h2></div><p style="margin:0">Až dostaneš spis, budeš tu mít přehled stop a rozporů.</p></section>';
@@ -1008,8 +1019,33 @@
       '<h2 style="margin:0 0 10px;font-family:\'Source Serif 4\',Georgia,serif;font-size:21px;max-width:80%">' + esc(x.nazev) + '</h2><div>' + nl2br(x.text) + '</div></article>').join('') + '</div>';
   }
 
+  // Osoby, které hráčka už poznala: klient, ručně odkryté, ti, kdo promluvili v úkonu, a ti, jejichž jméno stojí v listině, doručené poště nebo přepisu.
+  function jmenoVTextu(jmeno, T) {
+    const parts = String(jmeno || '').split(/\s+/).filter(w => w && !w.includes('.') && /^[A-ZÁČĎÉĚÍŇÓŘŠŤÚŮÝŽ]/.test(w));
+    if (!parts.length) return false;
+    const st = w => w.length > 4 ? w.slice(0, -1) : w.slice(0, Math.max(3, w.length - 1));
+    const esc_ = w => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const f = st(parts[0]), l = st(parts[parts.length - 1]);
+    if (parts.length > 1 && new RegExp(esc_(f) + '\\S*\\s+' + esc_(l)).test(T)) return true;
+    return parts.length > 1 && l.length >= 5 && new RegExp('(^|[^A-Za-zÀ-ž])' + esc_(l)).test(T);
+  }
+  function znameOsoby(sp) {
+    const ids = new Set(['klient'].concat(sp.znameOsoby || []));
+    const T = [];
+    (sp.dokumenty || []).forEach(d => T.push(d.nazev || '', d.text || ''));
+    all('posta').filter(p => p.spisId === sp.id && (p.smer === 'odchozi' || !p.doruceno || p.doruceno <= now())).forEach(p => T.push(p.od || '', p.predmet || '', p.text || ''));
+    ukony(sp.id).forEach(u => (u.prepis || []).forEach(r => { if (r.kdo && r.kdo !== 'advokatka') ids.add(r.kdo); T.push(r.text || ''); }));
+    (sp.stopy || []).forEach(x => T.push(x.text || ''));
+    const txt = T.join('\n');
+    (sp.osoby || []).forEach(o => { if (!ids.has(o.id) && jmenoVTextu(o.jmeno, txt)) ids.add(o.id); });
+    (sp.skryteOsoby || []).forEach(id => { if (id !== 'klient') ids.delete(id); });
+    return ids;
+  }
+  const osobyZname = sp => { const z = znameOsoby(sp); return (sp.osoby || []).filter(o => z.has(o.id)); };
+
   function osobyHtml(sp) {
-    return '<div class="grid3">' + (sp.osoby || []).map(o =>
+    const zn = osobyZname(sp);
+    return '<p class="muted" style="margin:0 0 12px">Lidé, které už v tomto případu znáš. Další přibudou, až se o nich dozvíš z listin, pošty nebo výslechů.</p><div class="grid3">' + zn.map(o =>
       '<div class="card" style="display:flex;gap:14px;align-items:flex-start">' + A.avatar(o, 72) +
       '<div><div class="kicker" style="font-size:12px">' + esc(roleLabel(o)) + '</div><h2 style="margin:0 0 4px;font-size:21px">' + esc(o.jmeno) + '</h2><p class="muted" style="margin:0">' + esc(o.popis) + '</p></div></div>').join('') + '</div>';
   }
@@ -1505,7 +1541,7 @@
       const t = sp.tajemstvi || {};
       s += '<p><strong>Co se opravdu stalo:</strong> ' + esc(t.coSeOpravduStalo) + '</p><p><strong>Klient je vinen:</strong> ' + (t.klientJeVinen ? 'ano' : 'ne') + ' · <strong>Skutečný pachatel:</strong> ' + esc(t.skutecnyPachatel) + '</p>' +
         '<p><strong>Klíčový rozpor:</strong> ' + esc(t.klicovyRozpor) + '</p><p><strong>Jak to odhalit:</strong> ' + esc(t.jakToOdhalit) + '</p>' +
-        '<details><summary style="font-weight:800;cursor:pointer">Co ví a tají jednotlivé postavy</summary><ul>' + (sp.osoby || []).map(o => '<li><strong>' + esc(o.jmeno) + '</strong> (' + esc(roleLabel(o)) + '): ví – ' + esc(o.coVi) + '; tají – ' + esc(o.coTaji) + '</li>').join('') + '</ul></details>' +
+        '<details><summary style="font-weight:800;cursor:pointer">Co ví a tají jednotlivé postavy (a koho už paní advokátka zná)</summary><ul>' + (() => { const z = znameOsoby(sp); return (sp.osoby || []).map(o => '<li style="margin-bottom:6px"><strong>' + esc(o.jmeno) + '</strong> (' + esc(roleLabel(o)) + ') ' + (o.id === 'klient' ? '<span class="chip">zná</span>' : '<button class="btn sm" data-act="osobaZnama" data-arg="' + sp.id + '|' + o.id + '">' + (z.has(o.id) ? 'Zná – skrýt' : 'Nezná – ukázat') + '</button>') + '<br>ví – ' + esc(o.coVi) + '; tají – ' + esc(o.coTaji) + '</li>').join(''); })() + '</ul></details>' +
         '<button class="btn sm" style="margin-top:10px" data-act="reveal" data-arg="' + sp.id + '">Skrýt</button>';
       return s + '</section>';
     }).join('');
@@ -1703,6 +1739,13 @@
         const pr = get('profil'); pr.pinHash = await hashPin(a); S.drafts.np1 = ''; await put(pr); toast('PIN změněn.'); break;
       }
       case 'sefTab': S.sefTab = arg; render(); break;
+      case 'osobaZnama': {
+        const [sid, oid] = String(arg).split('|'); const sp = spis(sid); if (!sp) break;
+        const z = znameOsoby(sp);
+        sp.znameOsoby = (sp.znameOsoby || []).filter(x => x !== oid); sp.skryteOsoby = (sp.skryteOsoby || []).filter(x => x !== oid);
+        if (z.has(oid)) sp.skryteOsoby.push(oid); else sp.znameOsoby.push(oid);
+        await put(sp); render(); break;
+      }
       case 'genCase': genCase(); break;
       case 'schedule': scheduleFromForm(false); break;
       case 'scheduleNow': scheduleFromForm(true); break;

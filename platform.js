@@ -259,5 +259,32 @@
   const NS = { db: db, user: user, sample: sample, tts: tts, dictation: dictation, ucty: ucty };
   window.claude = { use: async name => { await ready; return NS[name] || null; } };
 
+  /* ---------- Aktualizace: když je na webu nová verze, ukáže tlačítko „Aktualizovat“ ---------- */
+  const MOJE_VERZE = window.ADVOKATKA_VERZE || '';
+  let novaVerze = null;
+  function ukazAktualizaci(v) {
+    if (document.getElementById('aktualizace')) return;
+    const b = document.createElement('div');
+    b.id = 'aktualizace';
+    b.setAttribute('role', 'status');
+    b.style.cssText = 'position:fixed;left:50%;bottom:18px;transform:translateX(-50%);z-index:200;background:#1F2A44;color:#fff;border-radius:14px;padding:10px 12px 10px 18px;display:flex;align-items:center;gap:14px;box-shadow:0 8px 24px rgba(0,0,0,.25);font-family:Nunito,sans-serif;font-weight:700;max-width:calc(100% - 24px)';
+    b.innerHTML = '<span>Je připravená nová verze kanceláře.</span><button type="button" style="background:#E0A526;color:#1F2A44;border:0;border-radius:10px;padding:8px 14px;font:800 15px Nunito,sans-serif;cursor:pointer">Aktualizovat</button>';
+    b.querySelector('button').onclick = () => { location.replace(location.pathname + '?v=' + encodeURIComponent(v)); };
+    document.body.appendChild(b);
+  }
+  async function zkontrolujVerzi() {
+    if (!MOJE_VERZE || novaVerze) return;
+    try {
+      const r = await fetch('version.json?t=' + Date.now(), { cache: 'no-store' });
+      if (!r.ok) return;
+      const j = await r.json();
+      if (j && j.verze && j.verze !== MOJE_VERZE) { novaVerze = j.verze; ukazAktualizaci(j.verze); }
+    } catch (e) { /* offline – zkusí se příště */ }
+  }
+  setInterval(zkontrolujVerzi, 5 * 60000);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) zkontrolujVerzi(); });
+  setTimeout(zkontrolujVerzi, 20000);
+  if (/[?&]v=/.test(location.search)) history.replaceState(null, '', location.pathname);
+
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot); else boot();
 })();
