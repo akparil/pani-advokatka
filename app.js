@@ -145,9 +145,11 @@
     ['soud', 'Městský soud v Brně'],
     ['zastupce', 'Městské státní zastupitelství v Brně'],
     ['klient', 'Klient (dopis do vazby)'],
-    ['rodina', 'Rodina klienta']
+    ['rodina', 'Rodina klienta'],
+    ['detektiv', 'Detektiv kanceláře']
   ];
   const instNazev = k => (INSTITUCE.find(i => i[0] === k) || [k, k])[1];
+  const instituce = sp => INSTITUCE.filter(([k]) => k !== 'detektiv' || (sp && sp.detektiv)).map(([k, l]) => k === 'detektiv' && sp && sp.detektiv ? [k, l + ' – ' + sp.detektiv.jmeno] : [k, l]);
   const POKYN_TYPY = [['navsteva', 'Návštěva klienta'], ['vazebni_zasedani', 'Vazební zasedání'], ['vyslech_svedka', 'Výslechy svědků'], ['misto_cinu', 'Ohledání místa činu'], ['hlavni_liceni', 'Hlavní líčení'], ['posta', 'Odpovědi na poštu'], ['stiznost', 'Rozhodnutí o stížnosti / propuštění']];
   const roleLabel = o => { const r = ROLE[o.role] || ['Osoba', 'Osoba']; return (o.vzhled && o.vzhled.pohlavi === 'z') ? r[1] : r[0]; };
   const KNIHOVNA = [
@@ -525,7 +527,9 @@
         dokumenty: d.spisPolicie.dokumenty.filter(x => x && x.nazev).map(x => ({ nazev: x.nazev, text: x.text || '' })),
         stopy: (d.spisPolicie.stopy || []).filter(x => x && x.text)
       } : null,
-      spisPolicieDoruceno: false
+      spisPolicieDoruceno: false,
+      detektiv: d.detektiv && d.detektiv.jmeno ? { jmeno: d.detektiv.jmeno, popis: d.detektiv.popis || '' } : null,
+      nalezy: (d.nalezy || []).filter(n => n && n.id && n.kdo).map(n => Object.assign({}, n, { doruceno: null, cekaNaDoruceni: false }))
     };
     if (!osoba(sp, 'klient')) sp.osoby.unshift(normOsoba({ id: 'klient', jmeno: 'Klient', role: 'klient' }));
     (d.stopy || []).forEach(s => { if (s && s.text) pinStopa(sp, { id: newId('s'), text: s.text, ikona: s.ikona, zdroj: s.zdroj }); });
@@ -602,6 +606,7 @@
   const PRAVIDLA_POSTA = {
     vezeni: 'Odpovídáš jako oddělení výkonu vazby Vazební věznice Brno. Návštěvy obhájců jsou možné každý den od 8:00 do 18:00. Návštěvu potvrdíš, jen když zpráva obsahuje: kdo přijde (jméno advokátky a kancelář), za kým (jméno obviněného) a navržený den a čas. Pokud něco chybí nebo je čas mimo dobu návštěv nebo už uplynul, zdvořile požádej o doplnění a akci nevytvářej. Pokud vše sedí, návštěvu potvrď, připomeň, ať si vezme plnou moc, a nastav "akce":{"typ":"navsteva","kdy":"RRRR-MM-DDTHH:MM"} v místním čase. Piš úředně a stručně, podepiš se „Vazební věznice Brno, oddělení výkonu vazby“.',
     policie: 'Odpovídáš jako vyšetřovatel případu (osoba s rolí policista). Odpovídáš věcně a zdvořile. Když obhájkyně požádá o účast u výslechu konkrétního svědka nebo o ohledání místa činu a navrhne čas, vyhov a nastav "akce":{"typ":"vyslech_svedka","svedek":"<id svědka>","kdy":"RRRR-MM-DDTHH:MM"} nebo {"typ":"misto_cinu","kdy":"…"}. Když čas nenavrhne, navrhni ho sám (nejdříve za hodinu, mezi 8:00 a 18:00). Když obhájkyně požádá o nahlédnutí do spisu nebo o kopii spisu a ještě ji nedostala, zkontroluj, že uvedla, o kterého obviněného jde a že je jeho obhájkyně (plná moc). Pokud ano, napiš, že kopii spisu posíláš v příloze, vyjmenuj přiložené listiny a nastav "akce":{"typ":"kopie_spisu"}; obsah listin do dopisu nepřepisuj. Pokud něco chybí, zdvořile požádej o doplnění a akci nevytvářej. Pokud kopii už dostala, odpověz, že nové listiny zatím nejsou. Nic z tajemství nevyzrazuj.',
+    detektiv: 'Odpovídáš jako soukromý detektiv, kterého kancelář najímá (jméno a povahu najdeš v sekci Detektiv kanceláře). Paní advokátku oslovuješ „paní advokátko“, jsi kamarádský, ale profesionální. Úkol splníš jen tak, jak ti ho zadala: kam jít, co prověřit, s kým mluvit. Když zadání chybí místo nebo cíl, zeptej se, co přesně máš udělat. Smíš mluvit s lidmi, kteří chtějí mluvit, chodit po veřejných místech, se souhlasem majitelky galerie se podívat do prostor galerie a pořizovat záznamy. Nesmíš se nikam vloupat, otevírat cizí zamčené věci ani prohledávat cizí byt, auto nebo sklad – to je práce pro policii, a když po tobě něco takového chce, vysvětli to a doporuč napsat policii. Napiš zprávu o tom, co jsi udělal a zjistil (věcně, 80–160 slov). Pokud zadání splňuje podmínku některého z možných nálezů, napiš, že nález přikládáš, ale jeho obsah do zprávy nepřepisuj. Šifry nikdy nerozluštíš za ni. Podepiš se svým jménem.',
     soud: 'Odpovídáš jako kancelář Městského soudu v Brně. Odpovídáš stručně a úředně. O vazbě ani o vině v dopise nerozhoduješ; když hráčka žádá o propuštění, odpověz, že musí podat řádnou stížnost nebo žádost o propuštění z vazby (na psacím stole).',
     zastupce: 'Odpovídáš jako státní zástupce (osoba s rolí statni_zastupce). Jsi sebevědomý, stručný a nic nevyzrazuješ.',
     klient: 'Odpovídáš dopisem z vazby jako klient, podle jeho povahy a tajných údajů. Krátce a osobně.',
@@ -612,11 +617,29 @@
     return ZASADY + '\n\n## Případ\n' + ctxSpis(sp) + pokynySefa(sp, 'posta') +
       '\n\n## Dnes je ' + fmtDate(now()) + ' (místní čas ' + toLocalInput(now()) + ', ' + DEN_LOK[d.getDay()].replace(/^ve? /, '') + ').' +
       '\n\n## Paní advokátka poslala zprávu\nKomu: ' + msg.komuNazev + '\nPředmět: ' + msg.predmet + '\nText:\n"""\n' + msg.text + '\n"""' +
+      (sp.detektiv ? '\n\n## Detektiv kanceláře\n' + sp.detektiv.jmeno + ' – ' + (sp.detektiv.popis || '') : '') +
+      nalezyPrompt(sp, msg.komu) +
       '\n\n## Tvůj úkol\n1) Odpověz za adresáta. ' + (PRAVIDLA_POSTA[msg.komu] || '') +
       '\n2) Jako šéf kanceláře krátce ohodnoť její písemný projev (oslovení, srozumitelnost, úplnost, pravopis): nejvýš 2 věci, které se povedly, a 2, které zlepšit.' +
       '\nOdpověz pouze JSON: {"odpoved":{"od":"…","predmet":"…","text":"…"},"akce":null,"hodnoceni":{"povedlo":["…"],"zlepsit":["…"]}}';
   }
-  function checkAkce(sp, a) {
+  // Nálezy: předem připravené listiny a stopy, které hráčka získá, když správně zadá úkol detektivovi nebo policii.
+  function nalezyDostupne(sp, komu) {
+    const hotove = new Set((sp.nalezy || []).filter(n => n.doruceno).map(n => n.id));
+    return (sp.nalezy || []).filter(n => !n.doruceno && !n.cekaNaDoruceni && n.kdo === komu && (n.predpoklad || []).every(id => hotove.has(id)));
+  }
+  function nalezyPrompt(sp, komu) {
+    const d = nalezyDostupne(sp, komu);
+    if (!d.length) return '';
+    return '\n\n## Možné nálezy (tajné – hráčce je neprozrazuj, musí si je zasloužit)\n' + d.map(n => '- id "' + n.id + '": hráčka ho získá, když ' + n.podminka).join('\n') +
+      '\nKdyž zpráva podmínku některého nálezu jasně splňuje, přidej do odpovědi "akce":{"typ":"nalez","nalezy":["id"]} (může jich být víc). Když ji splňuje jen napůl, nález nedávej a doptej se. Obsah nálezů do textu odpovědi nepiš – přijdou jako přílohy.';
+  }
+  function checkAkce(sp, a, komu) {
+    if (a && a.typ === 'nalez') {
+      const ok = new Set(nalezyDostupne(sp, komu).map(n => n.id));
+      const ids = (Array.isArray(a.nalezy) ? a.nalezy : []).filter(id => ok.has(id));
+      return ids.length ? { typ: 'nalez', nalezy: ids } : null;
+    }
     if (a && a.typ === 'kopie_spisu') return (sp.spisPolicie && !sp.spisPolicieDoruceno) ? { typ: 'kopie_spisu' } : null;
     if (!a || !UKON[a.typ]) return null;
     let kdy = a.kdy ? fromLocalInput(a.kdy) : null;
@@ -643,8 +666,15 @@
       const res = await S.sample.json(promptOdpoved(sp, out), { modelTier: 'default', cache: false });
       const o2 = get(out.id); o2.hodnoceni = res.hodnoceni || null; await put(o2);
       if (res.odpoved && res.odpoved.text) {
-        const akce = checkAkce(sp, res.akce);
-        const delay = akce && akce.typ === 'kopie_spisu' ? 15 : (komu === 'klient' ? 6 : (komu === 'rodina' ? 3 : 2));
+        const akce = checkAkce(sp, res.akce, komu);
+        let delay = akce && akce.typ === 'kopie_spisu' ? 15 : (komu === 'klient' ? 6 : (komu === 'rodina' ? 3 : 2));
+        if (komu === 'detektiv') delay = 30;
+        if (akce && akce.typ === 'nalez') {
+          const ns = (sp.nalezy || []).filter(n => akce.nalezy.includes(n.id));
+          ns.forEach(n => { delay = Math.max(delay, Number(n.zaMinut) || 0, n.nejdrive ? Math.ceil((n.nejdrive - now()) / 60000) : 0); n.cekaNaDoruceni = true; });
+          await put(sp);
+        }
+        if (komu === 'detektiv') await put(makePosta(sp, { od: sp.detektiv ? sp.detektiv.jmeno : 'Detektiv kanceláře', predmet: 'Re: ' + predmet, text: 'Paní advokátko, zadání mám, pouštím se do toho. Zprávu Vám pošlu, jakmile budu hotový.\n\n' + (sp.detektiv ? sp.detektiv.jmeno : ''), zaMinut: 1 }));
         await put(makePosta(sp, { od: res.odpoved.od || instNazev(komu), predmet: res.odpoved.predmet || ('Re: ' + predmet), text: res.odpoved.text, zaMinut: delay, akce: akce }));
         setTimeout(tickPosta, delay * 60000 + 1500);
       }
@@ -674,6 +704,18 @@
               m.prilohy = nove.map(x => ({ id: x.id, nazev: x.nazev }));
               await put(sp);
             }
+          } else if (m.akce.typ === 'nalez') {
+            const nove = [];
+            for (const n of (sp.nalezy || []).filter(x => (m.akce.nalezy || []).includes(x.id) && !x.doruceno)) {
+              (n.dokumenty || []).forEach(x => { const d = { id: newId('d'), nazev: x.nazev, text: x.text, pridano: now() }; sp.dokumenty = (sp.dokumenty || []).concat([d]); nove.push(d); });
+              (n.stopy || []).forEach(x => pinStopa(sp, { id: newId('s'), text: x.text, ikona: x.ikona, zdroj: x.zdroj }));
+              if ((n.znameOsoby || []).length) sp.znameOsoby = Array.from(new Set((sp.znameOsoby || []).concat(n.znameOsoby)));
+              n.doruceno = now(); n.cekaNaDoruceni = false;
+              sp.denik = (sp.denik || []).concat([{ cas: now(), text: 'Nový nález: ' + n.nazev }]);
+              if (n.propusteni && sp.klientVeVazbe) { sp.klientVeVazbe = false; sp.denik.push({ cas: now(), text: 'Klient byl propuštěn z vazby.' }); }
+            }
+            if (nove.length) m.prilohy = nove.map(x => ({ id: x.id, nazev: x.nazev }));
+            await put(sp);
           } else if (m.akce.typ === 'propusteni') {
             sp.klientVeVazbe = false; sp.denik = (sp.denik || []).concat([{ cas: now(), text: 'Soud propustil klienta z vazby.' }]);
             await put(sp);
@@ -1301,9 +1343,10 @@
   function composerHtml() {
     const act = aktivniSpisy();
     const komu = S.drafts['m-komu'] || 'vezeni';
+    const spSel = spis(S.drafts['m-spis'] || S.spisId || (act[0] || {}).id);
     let s = '<section class="card"><h2>' + icon('pen', 22) + ' Nová zpráva</h2><div style="display:flex;flex-direction:column;gap:12px">';
     if (act.length > 1) s += '<div class="field"><label for="m-spis">Ve věci</label><select id="m-spis" class="inp" data-draft="m-spis">' + act.map(x => '<option value="' + x.id + '">' + esc(x.nazev) + '</option>').join('') + '</select></div>';
-    s += '<div class="field"><label for="m-komu">Komu</label><select id="m-komu" class="inp" data-draft="m-komu">' + INSTITUCE.map(([k, l]) => '<option value="' + k + '"' + (k === komu ? ' selected' : '') + '>' + esc(l) + '</option>').join('') + '</select></div>' +
+    s += '<div class="field"><label for="m-komu">Komu</label><select id="m-komu" class="inp" data-draft="m-komu">' + instituce(spSel).map(([k, l]) => '<option value="' + k + '"' + (k === komu ? ' selected' : '') + '>' + esc(l) + '</option>').join('') + '</select></div>' +
       '<div class="field"><label for="m-predmet">Předmět</label><input id="m-predmet" class="inp" data-draft="m-predmet" placeholder="Například: Ohlášení návštěvy obhájkyně"></div>' +
       '<div class="field"><label for="m-text">Text zprávy</label><textarea id="m-text" class="inp" rows="11" data-draft="m-text" placeholder="Vážení,&#10;&#10;…&#10;&#10;S pozdravem&#10;…, advokátka&#10;Pařil &amp; spol."></textarea></div>' +
       (S.listening && S.dictTarget === 'mail' ? '<div id="partial" class="muted" style="font-style:italic;min-height:22px">' + esc(S.partial) + '</div>' : '') +
@@ -1541,6 +1584,7 @@
       const t = sp.tajemstvi || {};
       s += '<p><strong>Co se opravdu stalo:</strong> ' + esc(t.coSeOpravduStalo) + '</p><p><strong>Klient je vinen:</strong> ' + (t.klientJeVinen ? 'ano' : 'ne') + ' · <strong>Skutečný pachatel:</strong> ' + esc(t.skutecnyPachatel) + '</p>' +
         '<p><strong>Klíčový rozpor:</strong> ' + esc(t.klicovyRozpor) + '</p><p><strong>Jak to odhalit:</strong> ' + esc(t.jakToOdhalit) + '</p>' +
+        ((sp.nalezy || []).length ? '<details style="margin-bottom:10px"><summary style="font-weight:800;cursor:pointer">Nálezy a šifry (' + (sp.nalezy || []).filter(n => n.doruceno).length + '/' + sp.nalezy.length + ' získáno)</summary><ol>' + sp.nalezy.map(n => '<li style="margin-bottom:6px"><strong>' + esc(n.nazev) + '</strong> – ' + (n.kdo === 'detektiv' ? 'detektiv' : 'policie') + ' · ' + (n.doruceno ? '<span class="chip">získáno ' + esc(fmtDate(n.doruceno)) + '</span>' : (n.cekaNaDoruceni ? '<span class="chip">na cestě</span>' : '<button class="btn sm" data-act="nalezDorucit" data-arg="' + sp.id + '|' + n.id + '">Doručit hned</button>')) + '<div class="small muted">Získá, když ' + esc(n.podminka) + '</div></li>').join('') + '</ol></details>' : '') +
         '<details><summary style="font-weight:800;cursor:pointer">Co ví a tají jednotlivé postavy (a koho už paní advokátka zná)</summary><ul>' + (() => { const z = znameOsoby(sp); return (sp.osoby || []).map(o => '<li style="margin-bottom:6px"><strong>' + esc(o.jmeno) + '</strong> (' + esc(roleLabel(o)) + ') ' + (o.id === 'klient' ? '<span class="chip">zná</span>' : '<button class="btn sm" data-act="osobaZnama" data-arg="' + sp.id + '|' + o.id + '">' + (z.has(o.id) ? 'Zná – skrýt' : 'Nezná – ukázat') + '</button>') + '<br>ví – ' + esc(o.coVi) + '; tají – ' + esc(o.coTaji) + '</li>').join(''); })() + '</ul></details>' +
         '<button class="btn sm" style="margin-top:10px" data-act="reveal" data-arg="' + sp.id + '">Skrýt</button>';
       return s + '</section>';
@@ -1739,6 +1783,13 @@
         const pr = get('profil'); pr.pinHash = await hashPin(a); S.drafts.np1 = ''; await put(pr); toast('PIN změněn.'); break;
       }
       case 'sefTab': S.sefTab = arg; render(); break;
+      case 'nalezDorucit': {
+        const [sid, nid] = String(arg).split('|'); const sp = spis(sid); if (!sp) break;
+        const n = (sp.nalezy || []).find(x => x.id === nid); if (!n || n.doruceno || n.cekaNaDoruceni) break;
+        n.cekaNaDoruceni = true; await put(sp);
+        await put(makePosta(sp, { od: n.kdo === 'detektiv' ? (sp.detektiv ? sp.detektiv.jmeno : 'Detektiv kanceláře') : 'npor. Jiří Sýkora, Policie ČR', predmet: n.nazev, text: n.kdo === 'detektiv' ? 'Paní advokátko,\n\nposílám, co jsem zjistil. Podrobnosti najdete v příloze.\n\n' + (sp.detektiv ? sp.detektiv.jmeno : '') : 'Vážená paní advokátko,\n\nv příloze zasílám nové listiny.\n\nnpor. Jiří Sýkora', zaMinut: 0, akce: { typ: 'nalez', nalezy: [nid] } }));
+        toast('Nález odeslán do datové schránky paní advokátky.'); render(); break;
+      }
       case 'osobaZnama': {
         const [sid, oid] = String(arg).split('|'); const sp = spis(sid); if (!sp) break;
         const z = znameOsoby(sp);
